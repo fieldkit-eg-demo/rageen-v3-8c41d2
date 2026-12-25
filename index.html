@@ -2256,13 +2256,13 @@ function compare(a,b){
   };
   for(const t of pointCandidates(a,b))consider(t);
   const grid=[];
-  for(let an=-24;an<=24;an+=8)for(let x=-64;x<=64;x+=16)for(let y=-64;y<=64;y+=16)for(const sc of [.96,1,1.05]){
+  for(let an=-40;an<=40;an+=8)for(let x=-96;x<=96;x+=16)for(let y=-96;y<=96;y+=16)for(const sc of [.85,.92,1,1.08,1.15]){
     const t=transform(an,x,y,sc),o=orientation(a,b,t);
-    if(o.overlap<.30||o.weight<5)continue;
-    grid.push({t,rank:o.value*Math.min(1,o.overlap/.7)});
+    if(o.overlap<.28||o.weight<4)continue;
+    grid.push({t,rank:o.value*Math.min(1,o.overlap/.6)});
   }
   grid.sort((p,q)=>q.rank-p.rank);
-  for(const g of grid.slice(0,4))consider(g.t);
+  for(const g of grid.slice(0,10))consider(g.t);
   if(!best)return {valid:false,reason:"overlap"};
   const m=best.matches;
   const span=m.length>1?Math.max(...m.map(x=>x.p.x))-Math.min(...m.map(x=>x.p.x))+Math.max(...m.map(x=>x.p.y))-Math.min(...m.map(x=>x.p.y)):0;
@@ -2353,7 +2353,9 @@ const fpMsg = (ar, en, level = "info") => { Fp.notice = { ar, en, level } };
 function fpGrayFrom(ctx, size) {
   const px = ctx.getImageData(0, 0, size, size).data;
   const g = new Float32Array(size * size);
-  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+  // The green channel carries the most ridge contrast in a colour photo, so it
+  // is weighted above a plain luma conversion.
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.62 * px[i + 1] + 0.28 * px[i] + 0.10 * px[i + 2];
   px.fill(0);
   return g;
 }
@@ -2368,9 +2370,16 @@ const FP_ISSUES = {
   ridge: ["خطوط البصمة غير واضحة. املأ الإطار بوسادة الإصبع.", "Ridges are unclear. Fill the frame with the fingertip pad."],
   points: ["نقاط الخطوط قليلة. حرّك الإصبع قليلًا أو غيّر المسافة.", "Too few ridge points. Move the finger slightly or change distance."]
 };
+const FP_PRIORITY = ["blur", "ridge", "points", "dark", "bright", "glare"];
 function fpIssueText(issues) {
   if (!issues || !issues.length) return T("جودة كافية للتحليل", "Quality sufficient for analysis");
-  return issues.map(k => T(...(FP_ISSUES[k] || ["جودة غير كافية", "Quality insufficient"]))).join(" ");
+  // One instruction at a time: the thing that is actually wrong, most important first.
+  const key = FP_PRIORITY.find(k => issues.includes(k)) || issues[0];
+  return T(...(FP_ISSUES[key] || ["جودة غير كافية", "Quality insufficient"]));
+}
+function fpIssueKey(issues) {
+  if (!issues || !issues.length) return "ok";
+  return FP_PRIORITY.find(k => issues.includes(k)) || issues[0];
 }
 function fpGateOf(t, side) {
   const base = FingerLab.captureCheck(t, side);
@@ -2402,8 +2411,21 @@ async function fpStartCamera() {
   try {
     Fp.stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 }, height: { ideal: 1080 },
+        focusMode: { ideal: "continuous" },
+        exposureMode: { ideal: "continuous" },
+        advanced: [{ focusMode: "continuous" }]
+      }
     });
+    try {
+      const track = Fp.stream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      Fp.torch = !!caps.torch;
+      Fp.focusCaps = caps.focusMode || [];
+      Fp.res = track.getSettings ? track.getSettings() : {};
+    } catch { }
   } catch (err) {
     Fp.stage = "error";
     const denied = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
@@ -2508,6 +2530,24 @@ function fpDrawOverlay() {
 }
 
 /* ---------- capture ---------- */
+function fpSharpness(ctx, size) {
+  // variance of the Laplacian on a 320 crop: the standard "is it in focus" cue
+  const px = ctx.getImageData(0, 0, size, size).data;
+  let sum = 0, sum2 = 0, n = 0;
+  for (let y = 1; y < size - 1; y += 2) for (let x = 1; x < size - 1; x += 2) {
+    const i = (y * size + x) * 4;
+    const g = 0.62 * px[i + 1] + 0.28 * px[i] + 0.1 * px[i + 2];
+    const iN = ((y - 1) * size + x) * 4, iS = ((y + 1) * size + x) * 4;
+    const iW = (y * size + x - 1) * 4, iE = (y * size + x + 1) * 4;
+    const lap = 4 * g - (0.62 * px[iN + 1] + 0.28 * px[iN] + 0.1 * px[iN + 2])
+      - (0.62 * px[iS + 1] + 0.28 * px[iS] + 0.1 * px[iS + 2])
+      - (0.62 * px[iW + 1] + 0.28 * px[iW] + 0.1 * px[iW + 2])
+      - (0.62 * px[iE + 1] + 0.28 * px[iE] + 0.1 * px[iE + 2]);
+    sum += lap; sum2 += lap * lap; n++;
+  }
+  const mean = sum / Math.max(1, n);
+  return sum2 / Math.max(1, n) - mean * mean;
+}
 async function fpCapture() {
   if (Fp.stage !== "camera" || Fp.flash) return;
   const v = Fp.videoEl;
@@ -2517,10 +2557,33 @@ async function fpCapture() {
   const cap = Math.min(1600, Math.max(v.videoWidth, v.videoHeight));
   const scale = cap / Math.max(v.videoWidth, v.videoHeight);
   const w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
-  const c = fpCanvas(w, h);
-  c.getContext("2d", { willReadFrequently: true }).drawImage(v, 0, 0, w, h);
+  // Burst: take three frames a moment apart and keep the sharpest, because the
+  // single frame that happens to be grabbed is often the one that is moving.
+  const frames = [];
+  const probe = fpCanvas(320, 320), pctx = probe.getContext("2d", { willReadFrequently: true });
+  for (let i = 0; i < 3; i++) {
+    const c = fpCanvas(w, h);
+    c.getContext("2d", { willReadFrequently: true }).drawImage(v, 0, 0, w, h);
+    const s = Math.min(w, h);
+    pctx.drawImage(c, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 320, 320);
+    frames.push({ c, sharp: fpSharpness(pctx, 320) });
+    if (i < 2) await new Promise(r => setTimeout(r, 110));
+  }
+  probe.width = probe.height = 1;
+  frames.sort((a, b) => b.sharp - a.sharp);
+  const best = frames[0].c;
+  frames.forEach((f, i) => { if (i > 0) { f.c.width = f.c.height = 1 } });
   fpStopCamera();
-  fpSetSource(c);
+  fpSetSource(best);
+}
+async function fpToggleTorch() {
+  if (!Fp.stream) return;
+  const track = Fp.stream.getVideoTracks()[0];
+  if (!track || !track.getCapabilities || !track.getCapabilities().torch) return;
+  Fp.torchOn = !Fp.torchOn;
+  try { await track.applyConstraints({ advanced: [{ torch: Fp.torchOn }] }) } catch { }
+  const b = document.getElementById("fpTorch");
+  if (b) b.classList.toggle("on", !!Fp.torchOn);
 }
 function fpSetSource(canvas) {
   Fp.generation++;
@@ -2741,6 +2804,7 @@ function fpCameraPage() {
     '<div id="fpLive" class="fplive">' + (Fp.metrics ? "" : '<p class="small muted">' + T("وجّه الكاميرا نحو وسادة الإصبع…", "Point the camera at the fingertip pad…") + '</p>') + '</div>' +
     '<div class="camcontrols">' +
     btn(T("التقاط الآن", "Capture now"), "fpshoot", "primary", "camera") +
+    (Fp.torch ? '<button class="btn secondary" id="fpTorch" data-action="fptorch">' + I("pin") + T("إضاءة", "Torch") + '</button>' : "") +
     '<label class="btn secondary fpnative">' + I("download") + '<span>' + T("اختيار صورة", "Choose photo") + '</span><input type="file" accept="image/*" data-fp-file="1" aria-label="' + T("اختيار صورة", "Choose photo") + '"></label>' +
     btn(T("إلغاء", "Cancel"), "fpcancel", "ghost") +
     '</div>' +
@@ -3061,6 +3125,7 @@ function actExtra(a) {
     case "fpnew": fpBegin("enroll"); return true;
     case "fpidentify": fpBegin("identify"); return true;
     case "fpshoot": fpCapture(); return true;
+    case "fptorch": fpToggleTorch(); return true;
     case "fpcancel": {
       fpStopCamera(); fpDisposeTemplate(Fp.template); Fp.template = null; Fp.source = null; Fp.gate = null; Fp.stage = "camera";
       go(Fp.ctx.returnRoute || (Fp.mode === "identify" ? "identify" : "prints"));
