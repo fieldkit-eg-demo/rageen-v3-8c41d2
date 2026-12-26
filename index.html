@@ -3208,7 +3208,7 @@ function printsMounted() { }
    Web NFC: real NDEF read and write, with every state on screen and a working
    fallback (manual code + QR) for every path.
    ========================================================================== */
-const Nfc = { state: "idle", detail: null, abort: null, timer: null, records: [], serial: null, target: null, busy: false };
+const Nfc = { state: "idle", mode: "read", detail: null, abort: null, timer: null, records: [], serial: null, target: null, busy: false };
 function nfcSupport() {
   return {
     api: typeof window.NDEFReader !== "undefined",
@@ -3220,7 +3220,7 @@ function nfcSupport() {
 function nfcStateHTML() {
   const s = Nfc.state;
   const box = (cls, icon, ar, en, extra = "") => '<div class="nfcstate ' + cls + '">' + I(icon) + '<div><b>' + T(ar, en) + '</b>' + (extra ? '<div class="small">' + extra + '</div>' : "") + '</div></div>';
-  if (s === "idle") return box("", "nfc", "جاهز للقراءة", "Ready to read");
+  if (s === "idle") return box("", "nfc", Nfc.mode === "write" ? "جاهز للكتابة" : "جاهز للقراءة", Nfc.mode === "write" ? "Ready to write" : "Ready to read");
   if (s === "permission") return box("", "lock", "في انتظار إذن NFC", "Waiting for NFC permission", T("سيطلب المتصفح السماح بمسح الشرائح القريبة.", "The browser will ask to allow scanning nearby tags."));
   if (s === "waiting") return box("waiting", "nfc", "قرّب الشريحة الآن", "Hold the tag near the phone", T("أبقِ الشريحة ملتصقة بظهر الهاتف حتى تُقرأ.", "Keep the tag against the back of the phone until it is read."));
   if (s === "denied") return box("bad", "lock", "لم يُمنح إذن NFC", "NFC permission was not granted", T("اسمح بالوصول إلى NFC من إعدادات المتصفح ثم أعد المحاولة، أو استخدم الكود اليدوي أو QR.", "Allow NFC in the browser settings and retry, or use the manual code or QR."));
@@ -3248,6 +3248,7 @@ function nfcModal(titleAr, titleEn, bodyHTML) {
 }
 function nfcRefresh() { const el = document.getElementById("nfcstatus"); if (el) el.innerHTML = nfcStateHTML() }
 async function nfcRead() {
+  Nfc.mode = "read";
   const sup = nfcSupport();
   if (!sup.secure) { Nfc.state = "insecure"; nfcModal("قراءة NFC", "Read NFC", '<p class="small">' + T("قراءة الشرائح تحتاج صفحة HTTPS.", "Reading tags requires an HTTPS page.") + '</p>'); return }
   if (!sup.api) { Nfc.state = "unsupported"; nfcModal("قراءة NFC", "Read NFC", '<p class="small">' + T("استخدم بديلًا يعمل على كل الأجهزة.", "Use a fallback that works on every device.") + '</p>'); return }
@@ -3318,6 +3319,7 @@ function nfcWrite(profileId) {
     { recordType: "url", data: linkFor(p) },
     { recordType: "mime", mediaType: "application/x-rageen+json", data: new TextEncoder().encode(JSON.stringify(payload)) }
   ];
+  Nfc.mode = "write"; Nfc.state = "idle";
   Nfc.target = p.id;
   modal("كتابة كود على شريحة NFC", "Write a code to an NFC tag",
     '<p class="small">' + T("سيُكتب على الشريحة:", "This will be written to the tag:") + '</p>' +
