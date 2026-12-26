@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#173f48">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23173f48'/%3E%3Cpath d='M32 12l14 5v14c0 10-6 17-14 21-8-4-14-11-14-21V17z' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3C/svg%3E">
 <meta name="description" content="Rageen — private bilingual family-safety app: NFC identity tags, camera fingerprint test and encrypted local records.">
 <meta name="author" content="Ahmed Elgad / أحمد الجد">
 <title>راجعين | Rageen</title>
@@ -3885,23 +3886,17 @@ const FaceModel = (() => {
       const detHash = await sha256Hex(detBuf), recHash = await sha256Hex(recBuf);
       if (detHash && detHash !== ASSETS.det.sha256) throw new Error("detector checksum mismatch");
       if (recHash && recHash !== ASSETS.rec.sha256) throw new Error("recogniser checksum mismatch");
-      // WebGL first when the device offers it (usually several times faster than
-      // wasm on phones), with wasm as the fallback everywhere else.
-      let eps = ["wasm"];
-      try {
-        const gl = document.createElement("canvas").getContext("webgl2") || document.createElement("canvas").getContext("webgl");
-        if (gl) eps = ["webgl", "wasm"];
-      } catch (e) {}
-      try {
-        det = await ort.InferenceSession.create(detBuf, { executionProviders: eps });
-        rec = await ort.InferenceSession.create(recBuf, { executionProviders: eps });
-      } catch (gpuErr) {
-        if (eps.length > 1) {   // a WebGL session that will not build falls back to wasm
-          det = await ort.InferenceSession.create(detBuf, { executionProviders: ["wasm"] });
-          rec = await ort.InferenceSession.create(recBuf, { executionProviders: ["wasm"] });
-        } else throw gpuErr;
-      }
-      timings = { download: Math.round(tDl), init: Math.round(performance.now() - t0 - tDl), verified: !!recHash, provider: (det && det.executionProvider) || "" };
+      // CPU only, on purpose. onnxruntime-web 1.19.2 does ship a WebGL backend,
+      // but it cannot build this detector graph: creating the session throws
+      // "using ceil() in shape computation is not yet supported for AveragePool",
+      // and the app then rebuilt both sessions on wasm anyway. Tested on a
+      // WebGL-capable browser: the embeddings came out bit-identical to the
+      // wasm-only run, so the GPU attempt only added startup time. The WebGPU
+      // backend is not in this bundle ("backend not found"), so it is not an
+      // option without shipping a different runtime.
+      det = await ort.InferenceSession.create(detBuf, { executionProviders: ["wasm"] });
+      rec = await ort.InferenceSession.create(recBuf, { executionProviders: ["wasm"] });
+      timings = { download: Math.round(tDl), init: Math.round(performance.now() - t0 - tDl), verified: !!recHash, provider: "wasm" };
       state = "ready";
       return true;
     } catch (e) {
@@ -4053,7 +4048,7 @@ function bioPanel() {
    Screens: identification hub, about/credits, privacy, settings, help and the
    safe page a stranger sees when they find a tagged child.
    ========================================================================== */
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.1.1";
 const BUILD_DATE = "2026-12-25";
 const CREATOR = { ar: "أحمد الجد", en: "Ahmed Elgad", phone: "+20 100 733 2697", tel: "+201007332697", mail: "ahmedelgad9@gmail.com" };
 function creatorCard(compact) {
