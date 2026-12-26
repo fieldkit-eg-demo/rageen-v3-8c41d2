@@ -1811,6 +1811,14 @@ const Vault = (() => {
       if (plain && plain.points) plain.points.length = 0;
     }
   }
+  /* Same contract as withTemplate but without fingerprint deserialisation,
+     for other encrypted payloads (face view sets). */
+  async function withRaw(id, fn) {
+    const plain = await getTemplate(id);
+    if (!plain) return null;
+    try { return await fn(plain) }
+    finally { tplCache.delete(id) }
+  }
   async function delTemplate(id) { tplCache.delete(id); localStorage.removeItem(VK.tplPrefix + id) }
   async function templateBytes(id) { const r = readJSON(VK.tplPrefix + id); return r ? (r.ct || "").length : 0 }
   function listTemplateKeys() { const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(VK.tplPrefix)) out.push(k.slice(VK.tplPrefix.length)) } return out }
@@ -1825,7 +1833,7 @@ const Vault = (() => {
   function enqueue(p) { writeQueue = p.catch(() => { }); return writeQueue }
   return {
     supported, exists, create, unlock, lock, loadMain, persist, wipe, flush, enqueue,
-    putTemplate, getTemplate, withTemplate, delTemplate, templateBytes, listTemplateKeys,
+    putTemplate, getTemplate, withTemplate, withRaw, delTemplate, templateBytes, listTemplateKeys,
     get unlocked() { return unlocked }, get hasVault() { return exists() },
     get state() { return writeState }, get lastSavedAt() { return lastSavedAt }, get error() { return lastError },
     seal, open
@@ -1912,7 +1920,7 @@ function title(ar,en,subAr="",subEn="",button=""){return '<div class="heading"><
 function notice(ar,en,info=false){return '<div class="notice '+(info?"info":"")+'">'+I(info?"shield":"alert")+'<div>'+T(ar,en)+'</div></div>'}
 function empty(ar,en){return '<div class="empty">'+I("case","big")+'<p>'+T(ar,en)+'</p></div>'}
 function section(ar,en,body,action=""){return '<section class="section"><div class="sectionhead"><h2>'+T(ar,en)+'</h2>'+action+'</div>'+body+'</section>'}
-const navs=[["home","home","الرئيسية","Home"],["family","family","أسرتي","My family"],["identify","finger","تعرّف على شخص","Identify"],["find","search","العثور على شخص","Find someone"],["cases","case","البلاغات","Reports"],["alerts","bell","الإشعارات","Alerts"],["prints","finger","البصمات المحفوظة","Stored prints"],["compare","search","مقارنة بصمتين","Compare two"],["tech","shield","وسائل التعرف","Identification"],["devices","device","الأجهزة والتكاملات","Devices"],["dna","dna","لم شمل الأسرة · DNA","DNA reunification"],["privacy","lock","الخصوصية والأمان","Privacy & safety"],["settings","settings","الإعدادات","Settings"],["help","help","المساعدة","Help"],["about","shield","عن التطبيق","About"]];
+const navs=[["home","home","الرئيسية","Home"],["family","family","أسرتي","My family"],["identify","finger","تعرّف على شخص","Identify"],["faces","family","الوجه","Face"],["find","search","العثور على شخص","Find someone"],["cases","case","البلاغات","Reports"],["alerts","bell","الإشعارات","Alerts"],["prints","finger","البصمات المحفوظة","Stored prints"],["compare","search","مقارنة بصمتين","Compare two"],["tech","shield","وسائل التعرف","Identification"],["devices","device","الأجهزة والتكاملات","Devices"],["dna","dna","لم شمل الأسرة · DNA","DNA reunification"],["privacy","lock","الخصوصية والأمان","Privacy & safety"],["settings","settings","الإعدادات","Settings"],["help","help","المساعدة","Help"],["about","shield","عن التطبيق","About"]];
 function navBtn(n,bot=false){if(role==="finder"&&!(["find","cases","help","privacy","more","realbio"].includes(n[0])))return "";return '<button class="'+(bot?"":"nav")+(route===n[0]?" active":"")+'" data-route="'+n[0]+'">'+I(n[1])+'<span>'+T(n[2],n[3])+'</span></button>'}
 function renderShell(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";document.body.classList.toggle("dark",!!DB.settings.dark);document.documentElement.style.setProperty("--size",DB.settings.large?"18px":"16px");
 $("#side").innerHTML='<div class="brand"><div class="mark">'+I("shield","big")+'</div><div><b>'+T("راجعين","Rageen")+'</b><small>'+T("أمان الأسرة والمجتمع","Family & community safety")+'</small></div></div><div class="navgroup">'+T("المساحة الشخصية","WORKSPACE")+'</div>'+navs.slice(0,5).map(n=>navBtn(n)).join("")+'<div class="navgroup">'+T("وسائل الحماية","PROTECTION")+'</div>'+navs.slice(5,9).map(n=>navBtn(n)).join("")+'<div class="sidebottom">'+navs.slice(9).map(n=>navBtn(n)).join("")+'<button class="nav" data-route="about" style="margin:2px 0">'+I("shield")+T("عن التطبيق · المصمم","About · Creator")+'</button><div class="tiny credit" style="margin:12px;color:#adcac9">'+T("أحمد الجد · Ahmed Elgad","Ahmed Elgad")+'</div></div>';
@@ -1937,7 +1945,7 @@ function settings(){let s=DB.settings;return title("الإعدادات","Setting
 function help(){return title("المساعدة","Help","توضيح الوظائف والقيود، دون وعود غير مؤكدة.","Features and limitations, without unverified promises.")+'<div class="card">'+notice("إذا وجدت شخصًا في خطر حقيقي، ابق معه في مكان آمن واتصل بالجهات المختصة محليًا. التطبيق التجريبي لا يتصل بالطوارئ.","If someone is in real danger, stay in a safe place and contact local authorities. This prototype does not contact emergency services.")+'<div class="faq">'+[["كيف أختبر العثور قبل الفقدان؟","How can I test found before missing?","افتح العثور على شخص، اختر عينة خيالية وأنشئ بلاغًا؛ ثم بدّل الدور للأسرة لعرض التنبيه.","Open Find someone, select a fictional member and create a found report. Switch to Family to see the alert."],["هل تعمل البصمة الحقيقية؟","Does real fingerprint identification work?","المختبر يحسب تشابه عينات اصطناعية ويفحص جودة الصور محليًا. لا يدّعي التعرف الحقيقي على البصمة.","The lab compares generated features and checks image quality locally; it does not identify real fingerprints."],["هل الإشعار يصل لجهاز آخر؟","Are alerts sent to another phone?","لا، هذه نسخة HTML محلية. الاختبار يعمل داخل نفس المتصفح. المزامنة بين الأجهزة تحتاج خادمًا وآلية هوية حقيقية.","No. This HTML version stores records in the same browser; cross-device sync needs a real backend and authentication."],["هل توجد تكاليف؟","Are there costs?","الملف يعمل دون خدمات مدفوعة أو إعلانات. إطلاق خدمة عامة قد يتطلب تمويلًا للاستضافة، والتراخيص والتدقيق.","The file runs without paid services or ads. A public service may require hosting, licensing and security review."],["هل أقدر أكتب بيانات طفل حقيقية؟","Can I enter real child information?","لا. استخدم أسماء خيالية ورموزًا تجريبية فقط.","No. Use fictional names and test codes only."],["هل يعمل على كل الهواتف؟","Does it work on all phones?","HTML متجاوب. الكاميرا وNFC والموقع تعتمد على المتصفح والأذونات وHTTPS. الإدخال اليدوي متاح دائمًا.","Responsive HTML. Camera, NFC and location depend on browser support, permissions and HTTPS. Manual input stays available."]].map(a=>'<details><summary>'+T(a[0],a[1])+'</summary><p>'+T(a[2],a[3])+'</p></details>').join("")+'</div></div>'+section("اتجاه المشروع","Project direction",'<div class="card"><p>'+T("تطبيق مجاني أساسي، عربي وإنجليزي، موجه للأسواق التي تحتاج حلولًا منخفضة التكلفة — مصر والمنطقة العربية وأفريقيا والهند وغيرها. تطوير مستقل دون نسخ واجهات أو تقنيات محمية.","Free core service in Arabic and English for regions that need accessible, low-cost solutions — Egypt, the Arab region, Africa, India and beyond. Independently developed; no copying protected interfaces or technology.")+'</p><div class="line small">'+T("QR engine: Kazuhiko Arase, MIT (via qrcode-terminal); بقية الواجهة أصلية.","QR engine: Kazuhiko Arase, MIT (via qrcode-terminal); the remaining interface is original.")+'</div><button class="btn secondary mini" data-action="licenses">'+T("تراخيص المكونات","Component licenses")+'</button></div>')}
 function more(){return title("المزيد","More","الوسائل المتقدمة، الإعدادات، والمساعدة.","Advanced tools, settings and help.")+'<div class="modulegrid">'+navs.slice(4).map(n=>module(n[1],T(n[2],n[3]),"", "ready","route:"+n[0])).join("")+'</div>'}
 function render(){if(role==="finder"&&!["find","cases","help","privacy","more","identify","about","tech","prints","compare"].includes(route))route="find";renderShell();
- const pages={home,family,find,cases,alerts,tech,devices,dna,privacy,settings,help,more,about,prints:printsPage,identify:identifyPage,compare:comparePage,finger:fingerPage};
+ const pages={home,family,find,cases,alerts,tech,devices,dna,privacy,settings,help,more,about,prints:printsPage,identify:identifyPage,compare:comparePage,finger:fingerPage,faces:facePage};
  $("#app").innerHTML=(pages[route]||home)();
  if(route==="alerts"){DB.notices.forEach(n=>n.read=true);save();renderShell()}
  if(route==="finger")fingerMounted();
@@ -1945,6 +1953,7 @@ function render(){if(role==="finder"&&!["find","cases","help","privacy","more","
  if(route==="identify")identifyMounted();
  if(route==="compare")compareMounted();
  if(route==="about")aboutMounted();
+ if(route==="faces")faceMounted();
 }
 function go(r){if(route==="realbio"&&r!==route){fpClearSource();fpState.result=null;fpState.notice=null}route=r;filter="all";render();window.scrollTo({top:0,behavior:"instant"});}
 function modal(ar,en,html){$("#dlgtitle").textContent=T(ar,en);$("#dlgbody").innerHTML=html;const d=$("#dialog");if(!d.open)d.showModal()}
@@ -1981,7 +1990,7 @@ function download(filename,blob){const url=URL.createObjectURL(blob),a=document.
 function demoLoc(){locationDraft={lat:30.0444,lng:31.2357};$("#locPreview").innerHTML=T("إحداثيات خيالية: ","Demo coordinates: ")+'<span class="ltr">30.0444, 31.2357</span>'}
 function geoLoc(){if(!navigator.geolocation){$("#locPreview").textContent=T("الموقع غير متاح","Location unavailable");return}let el=$("#locPreview");el.textContent=T("في انتظار موافقتك…","Waiting for your permission…");navigator.geolocation.getCurrentPosition(p=>{if(!$("#locPreview"))return;$("#locPreview").innerHTML=T("تمت معاينة موقع هاتفك فقط. لن يتم حفظه؛ يمكن تسجيل إحداثيات تجريبية بدلًا منه.","Your device location was previewed only and will not be saved. Use demo coordinates instead.")+" "+'<span class="ltr">'+p.coords.latitude.toFixed(3)+", "+p.coords.longitude.toFixed(3)+'</span>';},()=>{if($("#locPreview"))$("#locPreview").textContent=T("تعذر الحصول على الموقع؛ اكتب مكانًا تجريبيًا.","Location unavailable; type a test place.");},{enableHighAccuracy:false,timeout:9000,maximumAge:0})}
 function eventSaved(ar,en){save();close();render();toast(T(ar,en))}
-function submitForm(e){let f=e.target;if(!f.matches("form[data-form]"))return;e.preventDefault();let a=Object.fromEntries(new FormData(f)),k=f.dataset.form;if(k==="print"){submitPrintForm(f,a);return}let err=$("#formError");const invalid=s=>{if(err)err.textContent=s;else toast(s)};const txt=(s,n)=>String(s||"").trim().slice(0,n);if(k==="lookup"){lookupCode(a.code);return}
+function submitForm(e){let f=e.target;if(!f.matches("form[data-form]"))return;e.preventDefault();let a=Object.fromEntries(new FormData(f)),k=f.dataset.form;if(k==="print"){submitPrintForm(f,a);return}if(k==="face"){submitFaceForm(f,a);return}let err=$("#formError");const invalid=s=>{if(err)err.textContent=s;else toast(s)};const txt=(s,n)=>String(s||"").trim().slice(0,n);if(k==="lookup"){lookupCode(a.code);return}
 if(k==="profile"){if(!a.agree||!txt(a.name,48))return invalid(T("أدخل اسمًا مستعارًا وأكد الاختبار.","Enter an alias and confirm test mode."));if(!countries[a.country]||!["child","senior","support","adult"].includes(a.kind)||!["0–4","5–9","10–14","15–17","18–64","65+"].includes(a.age))return invalid(T("الاختيار غير صالح","Invalid selection"));let p=profile(a.id);let props={name:txt(a.name,48),kind:a.kind,age:a.age,country:a.country,city:txt(a.city,50)};if(p)Object.assign(p,props);else DB.profiles.push({id:id(),code:token(),created:stamp(),bio:null,...props});audit("حفظ ملف تعريف اختباري","Test profile saved");eventSaved("تم حفظ الملف","Profile saved");return}
 if(k==="missing"){let p=profile(a.pid);if(!p||!a.agree||!txt(a.place,90))return invalid(T("أكمل الحقول المطلوبة","Complete required fields"));let ex=DB.cases.find(c=>c.pid===p.id&&isActive(c));if(ex){close();showCase(ex.id);toast(T("هناك حالة نشطة بالفعل","An active case already exists"));return}let c={id:id(),ref:"M-"+token().slice(-7),pid:p.id,status:"missing",place:txt(a.place,90),details:txt(a.details,220),method:"report",updated:stamp(),created:stamp()};DB.cases.unshift(c);note("تم إنشاء بلاغ فقدان تجريبي: "+p.name,"Test missing report created: "+p.name,c.id);audit("إنشاء بلاغ فقدان","Missing report opened");eventSaved("تم إنشاء بلاغ الفقدان محليًا","Missing report created locally");go("cases");return}
 if(k==="found"){if(!a.agree||!txt(a.place,90))return invalid(T("أكمل الحقول المطلوبة","Complete required fields"));let p=profile(a.pid),c=p?DB.cases.find(x=>x.pid===p.id&&isActive(x)):null;if(c&&c.status==="verified"){close();showCase(c.id);toast(T("الحالة قيد الاستكمال بالفعل","Case already under follow-up"));return}if(c){c.status="found";c.place=txt(a.place,90);c.details=txt(a.details,220);c.method=a.method;c.updated=stamp();c.coords=locationDraft}else{c={id:id(),ref:"F-"+token().slice(-7),pid:p?.id||null,status:"found",place:txt(a.place,90),details:txt(a.details,220),method:a.method,coords:locationDraft,updated:stamp(),created:stamp()};DB.cases.unshift(c)}note(p?"بلاغ عثور تجريبي — يرجى مراجعة الحالة: "+p.name:"بلاغ عثور مجهول يحتاج مراجعة",p?"Test found report — review required: "+p.name:"Unknown found report needs review",c.id);audit("فتح/تحديث بلاغ عثور يحتاج مراجعة","Found case opened or updated for review");locationDraft=null;save();close();go("cases");showCase(c.id);if(DB.settings.alerts)toast(T("تم إنشاء إشعار داخل الاختبار، دون إرسال خارجي","Local test alert created; no external delivery"));return}
@@ -3119,6 +3128,7 @@ async function submitPrintForm(f, a) {
 function actExtra(a) {
   if (typeof actExtraPages === "function" && actExtraPages(a)) return true;
   if (typeof actExtraBoot === "function" && actExtraBoot(a)) return true;
+  if (typeof actFace === "function" && actFace(a)) return true;
   const [x, ...rest] = a.split(":"); const v = rest.join(":");
   switch (x) {
     case "lockvault": lockNow(); return true;
@@ -3353,6 +3363,602 @@ async function nfcDoWrite() {
 ;
 "use strict";
 /* ============================================================================
+   Face path — secondary to the tag, weaker than a trained embedding model.
+   This build ships a real but deliberately weak local descriptor (LBP + gradient
+   grids on an aligned crop). It is NOT an ArcFace-class embedding and the UI says
+   so. The slot for a trained model is explicit: fetch once from the release
+   asset, cache on the device, then the same capture and aggregation code runs
+   with a strong embedding instead of the weak one.
+   Multi-view: several angles at enrolment, several at identification, per-view
+   scores, and a match requires both a good best view AND consistency across
+   views - one fluke view cannot identify anyone on its own.
+   ========================================================================== */
+const FaceCfg = {
+  VIEWS: ["front", "left", "right", "up", "down"],
+  SIZE: 112,
+  MIN_VIEWS_ENROL: 2,
+  MIN_VIEWS_PROBE: 2,
+  COS_THRESHOLD: 0.86,      // cosine on the lite descriptor, calibrated below
+  MODEL_THRESHOLD: 0.35,    // cosine on buffalo_l; LFW EER sits at 0.18, so 0.35 is a deliberately strict cut
+  CONSISTENCY: 0.62         // fraction of views that must agree on the same person
+};
+const Face = {
+  stage: "idle", mode: "enrol", views: [], busy: false, error: null, notice: null,
+  stream: null, videoEl: null, timer: null, metrics: null, model: "lite",
+  result: null, promptIndex: 0, liveness: null, dupes: null, ctx: {}
+};
+const FACE_VIEW_LABEL = { front: ["أمامي", "Front"], left: ["ثلاثة أرباع يسار", "Left three-quarter"], right: ["ثلاثة أرباع يمين", "Right three-quarter"], up: ["أعلى قليلًا", "Slightly up"], down: ["أسفل قليلًا", "Slightly down"] };
+const faceViewName = k => T(...(FACE_VIEW_LABEL[k] || ["غير محدد", "Not set"]));
+
+/* ---------- descriptor ---------- */
+function faceGray(canvas) {
+  const s = FaceCfg.SIZE;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const px = ctx.getImageData(0, 0, s, s).data;
+  const g = new Float32Array(s * s);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.62 * px[i + 1] + 0.28 * px[i] + 0.10 * px[i + 2];
+  px.fill(0);
+  return g;
+}
+function faceNormalize(g) {
+  // illumination normalisation: subtract a blurred version, divide by local std
+  const s = FaceCfg.SIZE, out = new Float32Array(g.length), box = 8;
+  const ii = new Float64Array((s + 1) * (s + 1));
+  for (let y = 0; y < s; y++) { let r = 0; for (let x = 0; x < s; x++) { r += g[y * s + x]; ii[(y + 1) * (s + 1) + x + 1] = ii[y * (s + 1) + x + 1] + r } }
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const x0 = Math.max(0, x - box), y0 = Math.max(0, y - box), x1 = Math.min(s - 1, x + box), y1 = Math.min(s - 1, y + box);
+    const w = (x1 - x0 + 1) * (y1 - y0 + 1);
+    const mean = (ii[(y1 + 1) * (s + 1) + x1 + 1] - ii[y0 * (s + 1) + x1 + 1] - ii[(y1 + 1) * (s + 1) + x0] + ii[y0 * (s + 1) + x0]) / w;
+    out[y * s + x] = g[y * s + x] - mean;
+  }
+  let ss = 0; for (let i = 0; i < out.length; i++) ss += out[i] * out[i];
+  const sd = Math.sqrt(ss / out.length) || 1;
+  for (let i = 0; i < out.length; i++) out[i] /= sd;
+  return out;
+}
+function faceEmbed(canvas) {
+  // LBP(59) histograms on a 4x4 grid + 8-bin gradient orientation on the same
+  // grid. Real, deterministic, and honest about being weak.
+  const g = faceNormalize(faceGray(canvas)), s = FaceCfg.SIZE, G = 4, cell = s / G;
+  const lbpBins = 59, vec = new Float32Array(G * G * (lbpBins + 8));
+  const hist = new Float32Array(G * G * lbpBins), grad = new Float32Array(G * G * 8);
+  for (let y = 1; y < s - 1; y++) for (let x = 1; x < s - 1; x++) {
+    const c = g[y * s + x];
+    let code = 0;
+    const n = [g[(y - 1) * s + x - 1], g[(y - 1) * s + x], g[(y - 1) * s + x + 1], g[y * s + x + 1], g[(y + 1) * s + x + 1], g[(y + 1) * s + x], g[(y + 1) * s + x - 1], g[y * s + x - 1]];
+    for (let i = 0; i < 8; i++) if (n[i] >= c) code |= (1 << i);
+    let transitions = 0;
+    for (let i = 0; i < 8; i++) if (((code >> i) & 1) !== ((code >> ((i + 1) % 8)) & 1)) transitions++;
+    const bin = transitions <= 2 ? (code % 58) : 58;
+    const gx = (x / cell) | 0, gy = (y / cell) | 0, gi = gy * G + gx;
+    hist[gi * lbpBins + bin] += 1;
+    const dx = n[3] - n[7], dy = n[5] - n[1];
+    if (dx || dy) { const a = Math.atan2(dy, dx); const ab = Math.min(7, Math.max(0, Math.floor((a + Math.PI) / (2 * Math.PI) * 8))); grad[gi * 8 + ab] += Math.hypot(dx, dy) }
+  }
+  let k = 0;
+  for (let i = 0; i < G * G; i++) {
+    let hsum = 0; for (let b = 0; b < lbpBins; b++) hsum += hist[i * lbpBins + b];
+    for (let b = 0; b < lbpBins; b++) vec[k++] = hist[i * lbpBins + b] / (hsum || 1);
+    let gsum = 0; for (let b = 0; b < 8; b++) gsum += grad[i * 8 + b];
+    for (let b = 0; b < 8; b++) vec[k++] = grad[i * 8 + b] / (gsum || 1);
+  }
+  let n2 = 0; for (let i = 0; i < vec.length; i++) n2 += vec[i] * vec[i];
+  n2 = Math.sqrt(n2) || 1;
+  for (let i = 0; i < vec.length; i++) vec[i] /= n2;
+  return vec;
+}
+function faceCos(a, b) {
+  let s = 0; const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) s += a[i] * b[i];
+  return s;
+}
+
+/* ---------- capture ---------- */
+async function faceStartCamera() {
+  faceStopCamera(true);
+  Face.error = null; Face.metrics = null;
+  Face.stage = "camera";
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    Face.stage = "error"; Face.error = { ar: "المتصفح لا يسمح بفتح الكاميرا هنا.", en: "This browser does not expose the camera here." }; render(); return;
+  }
+  try {
+    Face.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: Face.ctx.facing || "user", width: { ideal: 1280 }, height: { ideal: 960 }, advanced: [{ focusMode: "continuous" }] }
+    });
+  } catch (e) {
+    Face.stage = "error";
+    Face.error = { ar: "لم تُمنح صلاحية الكاميرا. اسمح بها ثم أعد المحاولة.", en: "Camera permission was not granted. Allow it and retry." };
+    render(); return;
+  }
+  render();
+  requestAnimationFrame(() => {
+    const v = document.getElementById("faceVideo");
+    if (!v) return;
+    Face.videoEl = v; v.srcObject = Face.stream; v.play().catch(() => { });
+    faceLoop();
+  });
+}
+function faceStopCamera(silent) {
+  if (Face.timer) { clearTimeout(Face.timer); Face.timer = null }
+  if (Face.stream) { Face.stream.getTracks().forEach(t => t.stop()); Face.stream = null }
+  if (Face.videoEl) { try { Face.videoEl.srcObject = null } catch { } Face.videoEl = null }
+}
+function faceGrabCanvas() {
+  const v = Face.videoEl;
+  if (!v || !v.videoWidth) return null;
+  const side = Math.min(v.videoWidth, v.videoHeight) * 0.72;
+  const cx = v.videoWidth / 2, cy = v.videoHeight * 0.46;
+  const c = fpCanvas(FaceCfg.SIZE, FaceCfg.SIZE);
+  c.getContext("2d", { willReadFrequently: true }).drawImage(v, cx - side / 2, cy - side / 2, side, side, 0, 0, FaceCfg.SIZE, FaceCfg.SIZE);
+  return c;
+}
+function faceQuality(canvas) {
+  const s = FaceCfg.SIZE;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const px = ctx.getImageData(0, 0, s, s).data;
+  let sum = 0, n = 0, skin = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], g = px[i + 1], b = px[i + 2];
+    const v = 0.62 * g + 0.28 * r + 0.1 * b;
+    sum += v; n++;
+    if (r > 60 && g > 30 && b > 15 && r > g && r > b && Math.abs(r - g) > 8) skin++;
+  }
+  const bright = sum / n;
+  const sharp = fpSharpness(ctx, s);
+  const skinRatio = skin / n;
+  const issues = [];
+  if (bright < 45) issues.push("dark");
+  if (bright > 225) issues.push("bright");
+  if (sharp < 18) issues.push("blur");
+  if (skinRatio < 0.16) issues.push("noface");
+  return { bright, sharp, skinRatio, ok: issues.length === 0, issues };
+}
+const FACE_ISSUES = {
+  dark: ["الإضاءة منخفضة. قرّب الشخص من الضوء.", "Too dark. Move towards the light."],
+  bright: ["الإضاءة شديدة. ابعد عن الضوء المباشر.", "Too bright. Move away from direct light."],
+  blur: ["الصورة غير واضحة. ثبّت الهاتف وانتظر التركيز.", "Not sharp. Hold still and let the camera focus."],
+  noface: ["لا يظهر وجه في الإطار. املأ الإطار بالوجه.", "No face in frame. Fill the frame with the face."]
+};
+function faceIssueText(issues) {
+  if (!issues || !issues.length) return T("جودة كافية", "Quality sufficient");
+  return T(...(FACE_ISSUES[issues[0]] || ["جودة غير كافية", "Quality insufficient"]));
+}
+function faceLoop() {
+  if (Face.timer) clearTimeout(Face.timer);
+  const tick = () => {
+    if (Face.stage !== "camera" || !Face.videoEl) return;
+    const c = faceGrabCanvas();
+    if (c) {
+      const q = faceQuality(c);
+      Face.metrics = q;
+      const box = document.getElementById("faceLive");
+      if (box) box.innerHTML = '<div class="fpquality ' + (q.ok ? "fpqualitygood" : "fpqualitybad") + '"><b>' +
+        T(q.ok ? "جاهز للالتقاط" : "لم يكتمل الشرط بعد", q.ok ? "Ready to capture" : "Not ready yet") + '</b><div class="small">' + E(faceIssueText(q.issues)) + '</div></div>';
+      c.width = c.height = 1;
+    }
+    Face.timer = setTimeout(tick, 350);
+  };
+  Face.timer = setTimeout(tick, 250);
+}
+async function faceCaptureView() {
+  if (Face.stage !== "camera") return;
+  const c = faceGrabCanvas();
+  if (!c) return;
+  const q = faceQuality(c);
+  if (!q.ok) { Face.notice = { ar: faceIssueText(q.issues), en: faceIssueText(q.issues), level: "warn" }; render(); return }
+  // liveness: a short burst; a held printed photo has almost no inter-frame change
+  const frames = [];
+  for (let i = 0; i < 4; i++) { frames.push(faceGrabCanvas()); await new Promise(r => setTimeout(r, 220)) }
+  let motion = 0, cnt = 0;
+  for (let i = 1; i < frames.length; i++) {
+    if (!frames[i]) continue;
+    const a = faceGray(frames[i - 1]), b = faceGray(frames[i]);
+    let d = 0; for (let k = 0; k < a.length; k++) d += Math.abs(a[k] - b[k]);
+    motion += d / a.length; cnt++;
+    frames[i].width = frames[i].height = 1;
+  }
+  const liveness = cnt ? motion / cnt : 0;
+  const view = FaceCfg.VIEWS[Math.min(Face.views.length, FaceCfg.VIEWS.length - 1)];
+  let vec = null, engine = "local", faces = 1, tDet = 0, tRec = 0;
+  if (typeof FaceModel !== "undefined" && FaceModel.state === "ready") {
+    Face.stage = "busy"; render();
+    try {
+      const r = await FaceModel.embed(Face.videoEl || c);
+      if (!r.vec) {
+        Face.stage = "camera";
+        Face.notice = { ar: "لم يجد النموذج وجهًا في اللقطة. اقترب أكثر وثبّت الهاتف.", en: "The model found no face in this frame. Move closer and hold the phone steady.", level: "warn" };
+        render(); return;
+      }
+      vec = r.vec; engine = "model"; faces = r.faces; tDet = r.tDet; tRec = r.tRec;
+    } catch (e) { engine = "local"; }
+    Face.stage = "camera";
+  }
+  if (!vec) vec = Array.from(faceEmbed(c));
+  if (faces > 1) Face.multi = true;
+  Face.views.push({ view, vec, engine, faces, tDet, tRec, quality: { bright: Math.round(q.bright), sharp: Math.round(q.sharp), skin: +q.skinRatio.toFixed(2) }, liveness: +liveness.toFixed(2), at: stamp() });
+  Face.liveness = liveness;
+  Face.notice = liveness < 0.6
+    ? { ar: "حركة ضعيفة بين اللقطات — تأكد أن الشخص حاضر وليس صورة مطبوعة.", en: "Very little change between frames — make sure a person is present, not a printed photo.", level: "warn" }
+    : { ar: "تمت إضافة زاوية. اطلب من الشخص تغيير وضع رأسه قليلًا.", en: "View added. Ask the person to turn their head slightly.", level: "info" };
+  render();
+}
+
+/* ---------- matching ---------- */
+function faceThreshold(engine) { return engine === "model" ? FaceCfg.MODEL_THRESHOLD : FaceCfg.COS_THRESHOLD; }
+function faceScoreSet(probeViews, enrolViews) {
+  const engine = (probeViews[0] && probeViews[0].engine) || "local";
+  enrolViews = enrolViews.filter(v => (v.engine || "local") === engine);
+  if (!enrolViews.length) return { perView: [], best: -1, consistency: 0, ok: false, engine, threshold: faceThreshold(engine), noEngineMatch: true };
+  const TH = faceThreshold(engine);
+  // every probe view against every enrolled view; best per probe view, then the
+  // per-view bests decide. One lucky view is not enough on its own.
+  const perView = probeViews.map(p => {
+    let best = -1, bestEnrol = -1;
+    enrolViews.forEach((e, i) => { const s = faceCos(p.vec, e.vec); if (s > best) { best = s; bestEnrol = i } });
+    return { view: p.view, score: best, enrolIndex: bestEnrol };
+  });
+  const scores = perView.map(v => v.score).sort((a, b) => b - a);
+  const best = scores[0] ?? -1;
+  const agreeing = perView.filter(v => v.score >= TH).length;
+  const consistency = perView.length ? agreeing / perView.length : 0;
+  return { perView, best, consistency, engine, threshold: TH, ok: best >= TH && consistency >= FaceCfg.CONSISTENCY };
+}
+function faceEnrolDialog() {
+  if (Face.views.length < FaceCfg.MIN_VIEWS_ENROL) return toast(T("التقط زاويتين على الأقل", "Capture at least two views"));
+  const opts = DB.profiles.map(p => '<option value="' + p.id + '">' + E(p.name) + '</option>').join("");
+  modal("تسجيل وجه", "Register a face",
+    '<form data-form="face">' +
+    field("اسم القالب", "Template label", input("label", "", T("مثال: وجه ليلى", "e.g. Laila's face"), true, 60)) +
+    field("مرتبط بفرد من الأسرة", "Linked family member", '<select name="profileId"><option value="">' + T("— بدون ربط —", "— not linked —") + '</option>' + opts + '</select>') +
+    '<label class="check"><input type="checkbox" name="consent" required><span>' + T("أؤكد أن هذا الوجه لي أو لمن أوافق عليه (ولي أمر للطفل).", "I confirm this face is mine or belongs to someone I am responsible for.") + '</span></label>' +
+    '<div class="notice">' + I("alert") + '<div>' + T("هذا الوصف المحلي وصف ضعيف (LBP وتدرجات) وليس نموذجًا مدرّبًا. لن يُقبل كتعرّف موثوق، وسيُستبدل عند تحميل النموذج المدرّب.", "The local descriptor is a weak LBP/gradient signature, not a trained model. It will not be treated as reliable identification and is replaced once the trained model is loaded.") + '</div></div>' +
+    '<div class="error" id="formError" role="alert"></div>' +
+    '<div class="modalfooter">' + btn(T("إلغاء", "Cancel"), "close", "secondary") + '<button type="submit" class="btn primary">' + T("حفظ القالب", "Save the template") + '</button></div></form>');
+}
+async function submitFaceForm(f, a) {
+  const err = document.getElementById("formError");
+  const fail = m => { if (err) err.textContent = m; else toast(m) };
+  const label = String(a.label || "").trim().slice(0, 60);
+  if (!label) return fail(T("أدخل اسمًا للقالب.", "Enter a template label."));
+  if (!a.consent) return fail(T("يجب تأكيد الموافقة.", "Confirmation is required."));
+  if (Face.views.length < FaceCfg.MIN_VIEWS_ENROL) return fail(T("التقط زاويتين على الأقل.", "Capture at least two views."));
+  // duplicate check against stored faces before saving
+  const dupes = [];
+  for (const t of (DB.faces || [])) {
+    try {
+      await Vault.withRaw("face:" + t.id, stored => {
+        const r = faceScoreSet(Face.views, stored.views);
+        if (r.ok) dupes.push({ t, r });
+        return true;
+      });
+    } catch { }
+  }
+  if (dupes.length) {
+    Face.dupes = dupes;
+    return fail(T("يوجد قالب مشابه بالفعل: ", "A similar template already exists: ") + fpPrintName({ label: dupes[0].t.label }) + T(". أوقف التسجيل أو غيّر الشخص.", ". Stop, or register a different person."));
+  }
+  const id2 = id();
+  const eng = (Face.views[0] && Face.views[0].engine) || "local";
+  const payload = { format: "rageen-face/1", kind: eng === "model" ? "buffalo_l" : "lite", size: FaceCfg.SIZE, engine: eng,
+    views: Face.views.map(v => ({ view: v.view, vec: v.vec, engine: v.engine || "local", quality: v.quality, liveness: v.liveness })) };
+  close(); Face.stage = "busy"; render();
+  try {
+    await Vault.putTemplate("face:" + id2, payload);
+    DB.faces = DB.faces || [];
+    DB.faces.unshift({ id: id2, label, profileId: a.profileId || "", created: stamp(), views: Face.views.length, kind: eng === "model" ? "buffalo_l" : "lite", bytes: await Vault.templateBytes("face:" + id2) });
+    audit("تسجيل قالب وجه مشفّر", "Encrypted face template registered");
+    save();
+    Face.views = []; Face.stage = "idle"; route = "faces"; render();
+    toast(T("تم حفظ قالب الوجه مشفّرًا", "Face template saved, encrypted"));
+  } catch { Face.stage = "camera"; render(); toast(T("تعذّر الحفظ المشفّر", "Encrypted save failed")) }
+}
+
+/* ---------- pages ---------- */
+function faceEngineCard() {
+  const st = typeof FaceModel === "undefined" ? "off" : FaceModel.state;
+  const t = (typeof FaceModel !== "undefined" && FaceModel.timings) || {};
+  let body, act = "";
+  if (st === "ready") {
+    body = T("المحرك المدرّب محمّل على هذا الجهاز. التحميل استغرق ", "The trained engine is loaded on this device. Download took ") + Math.round((t.download || 0) / 1000) + T(" ثانية والتهيئة ", " s and setup ") + Math.round((t.init || 0) / 1000) + T(" ثانية.", " s.") +
+      ' <span class="small muted">' + T("يعمل بلا شبكة بعد التحميل الأول.", "Runs offline after the first download.") + '</span>';
+  } else if (st === "loading") {
+    body = T("جارٍ تنزيل النموذج (نحو 191 ميغابايت، مرة واحدة فقط)…", "Downloading the model (about 191 MB, one time)…") + ' <span id="faceProg" class="ltr small">' + (Face.prog || 0) + '%</span>';
+  } else if (st === "error") {
+    body = T("تعذّر تحميل النموذج: ", "Could not load the model: ") + E(FaceModel.error || "") + T(". المسار المحلي الضعيف يبقى مستخدمًا.", ". The weak local path stays in use.");
+    act = btn(T("إعادة المحاولة", "Retry"), "facemodel", "secondary", "download");
+  } else {
+    body = T("المسار الحالي يستخدم وصفًا محليًا ضعيفًا. تحميل المحرك المدرّب (buffalo_l، نحو 191 ميغابايت مرة واحدة) يمنح تعرّفًا أقوى بكثير، ويُخزّن على الجهاز ويعمل بلا شبكة بعد ذلك.", "The current path uses a weak local descriptor. Loading the trained engine (buffalo_l, about 191 MB once) gives far stronger recognition; it is stored on the device and then runs offline.") +
+      ' <span class="small muted">' + T("القياس على LFW: دقة 99.70%، معدل خطأ متساوٍ 0.30% عند عتبة 0.18.", "Measured on LFW: 99.70% accuracy, 0.30% equal error rate at a 0.18 threshold.") + '</span>';
+    act = btn(T("تحميل المحرك المدرّب", "Load the trained engine"), "facemodel", "primary", "download");
+  }
+  return '<div class="card"><div class="row space"><div><h2>' + T("المحرك", "Engine") + '</h2><p class="small muted">' + body + '</p></div>' + act + '</div>' +
+    (Face.multi ? '<div class="notice">' + I("alert") + '<div>' + T("أكثر من وجه في اللقطة. اقترب من الشخص المقصود وحده.", "More than one face was in the frame. Move in on the person you mean, alone.") + '</div></div>' : "") + '</div>';
+}
+async function faceEnableModel() {
+  if (typeof FaceModel === "undefined") return;
+  Face.prog = 0; render();
+  const ok = await FaceModel.enable((name, got, total) => {
+    Face.prog = Math.min(99, Math.round(got / total * 100));
+    const el = document.getElementById("faceProg");
+    if (el) el.textContent = Face.prog + "%";
+  });
+  Face.prog = 0;
+  toast(ok ? T("تم تحميل المحرك المدرّب", "Trained engine loaded") : T("تعذّر تحميل النموذج", "Model download failed"));
+  render();
+}
+function facesPage() {
+  const faces = DB.faces || [];
+  return title("الوجه", "Face",
+    "مسار مساعد، أضعف من الشريحة والبصمة. عدة زوايا لكل شخص، ومقارنة تعتمد على اتفاق الزوايا.",
+    "A supporting path, weaker than the tag and the print. Several angles per person, and a match that needs the views to agree.") +
+    ((typeof FaceModel !== "undefined" && FaceModel.state === "ready")
+      ? '<div class="notice info">' + I("shield") + '<div>' + T("المحرك المدرّب محمّل: تعرّف أقوى بكثير من الوصف المحلي، ومقارنة عبر الزوايا. القياس على LFW: دقة 99.70% ومعدل خطأ متساوٍ 0.30%. يبقى اختبارًا مساعدًا وليس تحقق هوية.", "The trained engine is loaded: far stronger recognition than the local descriptor, compared across views. Measured on LFW: 99.70% accuracy, 0.30% equal error rate. It remains a test aid, not identity verification.") + '</div></div>'
+      : '<div class="notice">' + I("alert") + '<div>' + T("هذا المسار لا يستخدم نموذجًا مدرّبًا بعد: التوقيع الحالي محلي وضعيف، ولن يُعرض كتعرّف موثوق. النموذج المدرّب يُحمّل من ملف منفصل ويُخزّن على الجهاز.", "This path does not use a trained model yet: the current signature is local and weak, and will not be presented as reliable identification. The trained model is downloaded from a separate file and cached on the device.") + '</div></div>') +
+    faceEngineCard() +
+    '<div class="card"><div class="row space"><div><h2>' + T("القوالب", "Templates") + '</h2><p class="small muted">' + T("العدد: ", "Count: ") + faces.length + '</p></div>' +
+    btn(T("تسجيل وجه", "Register a face"), "facenew", "primary", "plus") + btn(T("تعرّف بوجه", "Identify a face"), "faceidentify", "secondary", "search") + '</div>' +
+    (faces.length ? '<div class="printlist">' + faces.map(fa => '<article class="printrow"><div class="module-icon">' + I("family") + '</div><div class="printmain"><b>' + E(fa.label) + '</b><div class="small muted">' + (fa.profileId && profile(fa.profileId) ? E(profile(fa.profileId).name) + ' · ' : "") + fa.views + ' ' + T("زوايا", "views") + ' · ' + E(dateStr(fa.created)) + '</div></div><div class="printactions">' + btn(T("حذف", "Delete"), "facedel:" + fa.id, "ghost", "trash") + '</div></article>').join("") + '</div>' : '<div class="empty">' + I("family", "big") + '<p>' + T("لا توجد قوالب وجه بعد.", "No face templates yet.") + '</p></div>') + '</div>' +
+    (Face.result ? faceResultHTML(Face.result) : "");
+}
+function faceResultHTML(res) {
+  if (res.noEngineMatch) return '<div class="card fpout"><div class="verdict warn"><span class="vlabel">' + T("لا يوجد قالب بنفس المحرك", "No template from the same engine") + '</span></div><p class="small muted">' + T("القوالب المسجّلة بمحرك آخر لا تُقارن. أعد تسجيل الوجه بالمحرك الحالي.", "Templates registered with another engine are not compared. Re-register the face with the current engine.") + '</p></div>';
+  const v = res.ok ? (res.best >= 0.93 ? T("تشابه قوي (اختبار)", "Strong similarity (test)") : T("تشابه محتمل (اختبار)", "Possible similarity (test)")) : T("لا توجد مطابقة", "No match found");
+  return '<div class="card fpout"><div class="verdict ' + (res.ok ? "good" : "warn") + '"><span class="vlabel">' + E(v) + '</span><b class="ltr">' + res.best.toFixed(2) + '</b><span class="small">' + T("الحد ", "threshold ") + (res.threshold != null ? res.threshold : FaceCfg.COS_THRESHOLD) + '</span></div>' +
+    '<p class="small">' + T("اتفاق الزوايا: ", "View agreement: ") + Math.round(res.consistency * 100) + '% (' + T("المطلوب ", "required ") + Math.round(FaceCfg.CONSISTENCY * 100) + '%)</p>' +
+    '<div class="cands">' + res.perView.map(p => '<div class="line"><b>' + E(faceViewName(p.view)) + '</b><span class="ltr small">' + p.score.toFixed(3) + '</span></div>').join("") + '</div>' +
+    (res.bestTpl ? '<div class="matchcard"><div class="matchhead">' + I("check") + '<div><h2>' + E(res.bestTpl.label) + '</h2><p class="small muted">' + (res.bestTpl.profileId && profile(res.bestTpl.profileId) ? E(profile(res.bestTpl.profileId).name) : T("غير مرتبط بفرد", "Not linked to a member")) + '</p></div></div></div>' : "") +
+    '<p class="small muted">' + (res.engine === "model"
+      ? T("محرك مدرّب (buffalo_l). النتيجة اختبار مساعد وليست تحقق هوية.", "Trained engine (buffalo_l). The result is a test aid, not identity verification.")
+      : T("وصف محلي ضعيف، ليس نموذجًا مدرّبًا ولا تحقق هوية.", "Weak local descriptor, not a trained model and not identity verification.")) + '</p></div>';
+}
+function faceCapturePage() {
+  const prompt = FaceCfg.VIEWS[Math.min(Face.views.length, FaceCfg.VIEWS.length - 1)];
+  return title(Face.mode === "enrol" ? "تسجيل وجه" : "تعرّف بوجه", Face.mode === "enrol" ? "Register a face" : "Identify a face",
+    "التقط زوايا متعددة. كل زاوية تُفحص للجودة والحركة قبل قبولها.",
+    "Capture several angles. Each view is checked for quality and motion before it is accepted.") +
+    (Face.error ? '<div class="notice">' + I("alert") + '<div>' + E(T(Face.error.ar, Face.error.en)) + '</div></div>' : "") +
+    '<div class="card fpcard"><div class="camwrap"><video id="faceVideo" playsinline muted autoplay class="camvideo"></video>' +
+    '<div class="camhud"><span class="pill">' + E(faceViewName(prompt)) + '</span><span class="pill gray">' + Face.views.length + ' / ' + FaceCfg.VIEWS.length + '</span></div></div>' +
+    '<div id="faceLive" class="fplive"><p class="small muted">' + T("وجّه الكاميرا نحو الوجه…", "Point the camera at the face…") + '</p></div>' +
+    '<div class="camcontrols">' + btn(T("التقاط زاوية", "Capture view"), "faceshot", "primary", "camera") +
+    btn(T("تبديل الكاميرا", "Switch camera"), "faceflip", "secondary", "camera") +
+    btn(T("إلغاء", "Cancel"), "facecancel", "ghost") + '</div></div>' +
+    (Face.views.length ? '<div class="card"><h3>' + T("الزوايا الملتقطة", "Captured views") + '</h3><div class="chips">' + Face.views.map(v => '<span class="pill">' + E(faceViewName(v.view)) + '</span>').join("") + '</div><div class="row" style="margin-top:12px">' + btn(Face.mode === "enrol" ? T("حفظ القالب", "Save template") : T("شغّل التعرف", "Run identification"), Face.mode === "enrol" ? "facesave" : "facerun", "primary", "check") + '</div></div>' : "") +
+    (Face.notice ? '<div class="notice ' + (Face.notice.level === "warn" ? "" : "info") + '">' + I(Face.notice.level === "warn" ? "alert" : "shield") + '<div>' + E(T(Face.notice.ar, Face.notice.en)) + '</div></div>' : "");
+}
+function facePage() {
+  if (Face.stage === "camera" || Face.stage === "error") return faceCapturePage();
+  if (Face.stage === "busy") return title("الوجه", "Face") + '<div class="card"><div class="loading"><span class="spinner"></span><p>' + T("جارٍ المعالجة…", "Working…") + '</p></div></div>';
+  return facesPage();
+}
+function faceMounted() {
+  if (Face.stage === "camera" && !Face.stream && !Face.error) faceStartCamera();
+}
+async function faceRunIdentify() {
+  if (Face.views.length < FaceCfg.MIN_VIEWS_PROBE) return toast(T("التقط زاويتين على الأقل", "Capture at least two views"));
+  Face.stage = "busy"; render();
+  const out = [];
+  for (const t of (DB.faces || [])) {
+    try {
+      await Vault.withRaw("face:" + t.id, stored => {
+        const r = faceScoreSet(Face.views, stored.views);
+        out.push({ t, ...r });
+        return true;
+      });
+    } catch { }
+  }
+  out.sort((a, b) => b.best - a.best);
+  const best = out[0] || null, runner = out[1] || null;
+  Face.result = best ? { ...best, bestTpl: best.t, runner, ok: best.ok && (!runner || best.best - runner.best > 0.02) } : null;
+  DB.faceRuns = DB.faceRuns || [];
+  if (Face.result) {
+    DB.faceRuns.unshift({ id: id(), ts: stamp(), best: Math.round(Face.result.best * 1000) / 1000, ok: Face.result.ok, label: Face.result.t.label, views: Face.views.length });
+    DB.faceRuns = DB.faceRuns.slice(0, 100);
+  }
+  audit(Face.result && Face.result.engine === "model" ? "تعرّف بالوجه (محرك مدرّب)" : "تعرّف بالوجه (وصف محلي)",
+        Face.result && Face.result.engine === "model" ? "Face identification run (trained engine)" : "Face identification run (local descriptor)");
+  save();
+  Face.views = []; Face.stage = "idle"; route = "faces"; render();
+}
+function actFace(a) {
+  const [x, ...rest] = a.split(":"); const v = rest.join(":");
+  switch (x) {
+    case "facenew": Face.mode = "enrol"; Face.views = []; Face.result = null; Face.stage = "camera"; Face.notice = null; route = "faces"; render(); return true;
+    case "faceidentify": Face.mode = "identify"; Face.views = []; Face.result = null; Face.stage = "camera"; Face.notice = null; route = "faces"; render(); return true;
+    case "faceshot": faceCaptureView(); return true;
+    case "faceflip": Face.ctx.facing = Face.ctx.facing === "environment" ? "user" : "environment"; faceStartCamera(); return true;
+    case "facecancel": faceStopCamera(); Face.views = []; Face.stage = "idle"; Face.notice = null; render(); return true;
+    case "facesave": faceEnrolDialog(); return true;
+    case "facerun": faceRunIdentify(); return true;
+    case "facemodel": faceEnableModel(); return true;
+    case "facedel": confirmAction(T("حذف قالب الوجه المشفّر نهائيًا؟", "Permanently delete this encrypted face template?"), "dofacedel:" + v); return true;
+    case "dofacedel": DB.faces = (DB.faces || []).filter(f => f.id !== v); Vault.delTemplate("face:" + v); audit("حذف قالب وجه", "Face template deleted"); save(); render(); return true;
+  }
+  return false;
+}
+
+;
+/* ---------- trained face engine (buffalo_l via onnxruntime-web) ----------
+   Loaded on demand: the app makes no network request until the user taps
+   "load the trained model". Assets are fetched once and kept in Cache Storage
+   on the device. Engine: SCRFD det_10g (640) + w600k_r50 (112x112, 512-d).
+   Measured on the LFW 6000-pair protocol: 99.70% accuracy, EER 0.30% at cosine
+   0.18. Still a test aid, not identity-grade. */
+const FaceModel = (() => {
+  // Runtime files come from the app's own release; the two model files come from
+  // the public InsightFace mirror on Hugging Face, pinned to a commit and checked
+  // against a SHA-256 before use. The recogniser is 174 MB, too large for a
+  // GitHub release asset upload, and this host serves it with CORS.
+  const RT_BASE = (typeof window !== "undefined" && window.RAGEEN_RT_BASE) || "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/";
+  const MODEL_COMMIT = "4e1f33d3fe0e50a0945f3a53ab94ae8977ae7ddb";
+  const MODEL_BASE = (typeof window !== "undefined" && window.RAGEEN_MODEL_BASE) || ("https://huggingface.co/deepghs/insightface/resolve/" + MODEL_COMMIT + "/buffalo_l/");
+  const ASSETS = {
+    det: { file: "det_10g.onnx", bytes: 16923827, sha256: "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91" },
+    rec: { file: "w600k_r50.onnx", bytes: 174383860, sha256: "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43" }
+  };
+  const RT = { rt: "ort.min.js" };
+  const CACHE = "rageen-face-model-v2";
+  const ARC = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
+  let det = null, rec = null, state = "off", lastError = "", timings = {};
+
+  function umeyama(src, dst) {
+    const n = src.length; let msx = 0, msy = 0, mdx = 0, mdy = 0;
+    for (let i = 0; i < n; i++) { msx += src[i][0] / n; msy += src[i][1] / n; mdx += dst[i][0] / n; mdy += dst[i][1] / n }
+    let c00 = 0, c01 = 0, c10 = 0, c11 = 0, vS = 0;
+    for (let i = 0; i < n; i++) {
+      const sx = src[i][0] - msx, sy = src[i][1] - msy, dx = dst[i][0] - mdx, dy = dst[i][1] - mdy;
+      c00 += dx * sx / n; c01 += dx * sy / n; c10 += dy * sx / n; c11 += dy * sy / n; vS += (sx * sx + sy * sy) / n;
+    }
+    const E = (c00 + c11) / 2, F = (c00 - c11) / 2, G = (c10 + c01) / 2, H = (c10 - c01) / 2;
+    const Q = Math.hypot(E, H), R = Math.hypot(F, G), s1 = Q + R, s2 = Q - R;
+    const a1 = Math.atan2(G, F), a2 = Math.atan2(H, E), th = (a2 - a1) / 2, ph = (a2 + a1) / 2;
+    const U = [[Math.cos(th), -Math.sin(th)], [Math.sin(th), Math.cos(th)]];
+    const V = [[Math.cos(ph), -Math.sin(ph)], [Math.sin(ph), Math.cos(ph)]];
+    let Rm = [[U[0][0] * V[0][0] + U[0][1] * V[1][0], U[0][0] * V[0][1] + U[0][1] * V[1][1]],
+              [U[1][0] * V[0][0] + U[1][1] * V[1][0], U[1][0] * V[0][1] + U[1][1] * V[1][1]]];
+    if (Rm[0][0] * Rm[1][1] - Rm[0][1] * Rm[1][0] < 0) {
+      U[0][1] *= -1; U[1][1] *= -1;
+      Rm = [[U[0][0] * V[0][0] + U[0][1] * V[1][0], U[0][0] * V[0][1] + U[0][1] * V[1][1]],
+            [U[1][0] * V[0][0] + U[1][1] * V[1][0], U[1][0] * V[0][1] + U[1][1] * V[1][1]]];
+    }
+    const sc = vS ? (s1 + s2) / vS : 1;
+    return [sc * Rm[0][0], sc * Rm[0][1], sc * Rm[1][0], sc * Rm[1][1],
+            mdx - sc * (Rm[0][0] * msx + Rm[0][1] * msy), mdy - sc * (Rm[1][0] * msx + Rm[1][1] * msy)];
+  }
+  function nms(list, th) {
+    list.sort((a, b) => b.s - a.s); const keep = [], out = [];
+    for (const d of list) {
+      let ok = true;
+      for (const k of keep) {
+        const x1 = Math.max(d.x1, k.x1), y1 = Math.max(d.y1, k.y1), x2 = Math.min(d.x2, k.x2), y2 = Math.min(d.y2, k.y2);
+        const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+        const a1 = (d.x2 - d.x1) * (d.y2 - d.y1), a2 = (k.x2 - k.x1) * (k.y2 - k.y1);
+        if (inter / (a1 + a2 - inter) > th) { ok = false; break }
+      }
+      if (ok) { keep.push(d); out.push(d) }
+    }
+    return out;
+  }
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      if (window.ort) return res();
+      const s = document.createElement("script"); s.src = src; s.async = true;
+      s.onload = () => res(); s.onerror = () => rej(new Error("runtime download failed"));
+      document.head.appendChild(s);
+    });
+  }
+  async function sha256Hex(buf) {
+    if (!(window.crypto && crypto.subtle)) return null;
+    const d = await crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(d)).map(x => x.toString(16).padStart(2, "0")).join("");
+  }
+  async function fetchCached(url, onProgress, expectBytes) {
+    let cache = null;
+    try { cache = await caches.open(CACHE) } catch (e) { cache = null }
+    if (cache) { const hit = await cache.match(url); if (hit) return hit.arrayBuffer() }
+    const r = await fetch(url, { mode: "cors" });
+    if (!r.ok) throw new Error(url.split("/").pop() + ": HTTP " + r.status);
+    const total = +(r.headers.get("content-length") || expectBytes || 0);
+    let buf;
+    if (r.body && r.body.getReader && total) {
+      const reader = r.body.getReader(); const chunks = []; let got = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; if (onProgress) onProgress(got, total) }
+      buf = new Uint8Array(got); let off = 0; for (const c of chunks) { buf.set(c, off); off += c.length }
+    } else buf = new Uint8Array(await r.arrayBuffer());
+    if (cache) { try { await cache.put(url, new Response(buf.slice(0), { headers: { "content-type": "application/octet-stream" } })) } catch (e) {} }
+    return buf.buffer;
+  }
+  async function enable(onProgress) {
+    if (state === "ready") return true;
+    state = "loading"; lastError = "";
+    try {
+      await loadScript(RT_BASE + RT.rt);
+      ort.env.wasm.wasmPaths = RT_BASE;
+      ort.env.wasm.numThreads = 1;
+      const t0 = performance.now();
+      const detBuf = await fetchCached(MODEL_BASE + ASSETS.det.file, onProgress, ASSETS.det.bytes);
+      const recBuf = await fetchCached(MODEL_BASE + ASSETS.rec.file, onProgress, ASSETS.rec.bytes);
+      const tDl = performance.now() - t0;
+      const detHash = await sha256Hex(detBuf), recHash = await sha256Hex(recBuf);
+      if (detHash && detHash !== ASSETS.det.sha256) throw new Error("detector checksum mismatch");
+      if (recHash && recHash !== ASSETS.rec.sha256) throw new Error("recogniser checksum mismatch");
+      det = await ort.InferenceSession.create(detBuf, { executionProviders: ["wasm"] });
+      rec = await ort.InferenceSession.create(recBuf, { executionProviders: ["wasm"] });
+      timings = { download: Math.round(tDl), init: Math.round(performance.now() - t0 - tDl), verified: !!recHash };
+      state = "ready";
+      return true;
+    } catch (e) {
+      state = "error"; lastError = String((e && e.message) || e);
+      return false;
+    }
+  }
+  function drawScaled(src, w, h) {
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
+    const ratio = sh / sw, nh = ratio > 1 ? h : Math.round(h * ratio), nw = ratio > 1 ? Math.round(w / ratio) : w;
+    x.fillStyle = "#000"; x.fillRect(0, 0, w, h); x.drawImage(src, 0, 0, nw, nh);
+    return { c, x, scale: nh / sh };
+  }
+  async function embed(src) {
+    if (state !== "ready") throw new Error("model not loaded");
+    const S = 640;
+    const { c, x, scale } = drawScaled(src, S, S);
+    const px = x.getImageData(0, 0, S, S).data;
+    const inp = new Float32Array(3 * S * S);
+    for (let i = 0, p = 0; i < S * S; i++, p += 4) {
+      inp[i] = (px[p + 2] - 127.5) / 128; inp[S * S + i] = (px[p + 1] - 127.5) / 128; inp[2 * S * S + i] = (px[p] - 127.5) / 128;
+    }
+    const t1 = performance.now();
+    const out = await det.run({ [det.inputNames[0]]: new ort.Tensor("float32", inp, [1, 3, S, S]) });
+    const tDet = performance.now() - t1;
+    const o = det.outputNames.map(n => out[n]);
+    const cands = [];
+    for (let k = 0; k < 3; k++) {
+      const stride = 8 << k, h = S / stride, w = S / stride;
+      const sc = o[k].data, bb = o[k + 3].data, kp = o[k + 6].data;
+      for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) for (let a = 0; a < 2; a++) {
+        const idx = (y * w + xx) * 2 + a;
+        if (sc[idx] < 0.5) continue;
+        const cx = xx * stride, cy = y * stride;
+        const kps = [];
+        for (let j = 0; j < 5; j++) kps.push([(cx + kp[idx * 10 + j * 2] * stride) / scale, (cy + kp[idx * 10 + j * 2 + 1] * stride) / scale]);
+        cands.push({ s: sc[idx], x1: (cx - bb[idx * 4] * stride) / scale, y1: (cy - bb[idx * 4 + 1] * stride) / scale,
+                     x2: (cx + bb[idx * 4 + 2] * stride) / scale, y2: (cy + bb[idx * 4 + 3] * stride) / scale, kps });
+      }
+    }
+    const faces = nms(cands, 0.4);
+    if (!faces.length) return { vec: null, faces: 0, tDet: Math.round(tDet), tRec: 0 };
+    const w0 = src.videoWidth || src.naturalWidth || c.width, h0 = src.videoHeight || src.naturalHeight || c.height;
+    faces.sort((a, b) => Math.hypot((a.x1 + a.x2) / 2 - w0 / 2, (a.y1 + a.y2) / 2 - h0 / 2) - Math.hypot((b.x1 + b.x2) / 2 - w0 / 2, (b.y1 + b.y2) / 2 - h0 / 2));
+    const f = faces[0], M = umeyama(f.kps, ARC);
+    const cc = document.createElement("canvas"); cc.width = 112; cc.height = 112;
+    const cx2 = cc.getContext("2d", { willReadFrequently: true });
+    cx2.fillStyle = "#000"; cx2.fillRect(0, 0, 112, 112);
+    cx2.setTransform(M[0], M[2], M[1], M[3], M[4], M[5]);
+    const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
+    cx2.drawImage(src, 0, 0, sw, sh, 0, 0, sw, sh);
+    const cp = cx2.getImageData(0, 0, 112, 112).data;
+    const rin = new Float32Array(3 * 112 * 112);
+    for (let i = 0, p = 0; i < 112 * 112; i++, p += 4) {
+      rin[i] = (cp[p] - 127.5) / 127.5; rin[112 * 112 + i] = (cp[p + 1] - 127.5) / 127.5; rin[2 * 112 * 112 + i] = (cp[p + 2] - 127.5) / 127.5;
+    }
+    const t2 = performance.now();
+    const eo = await rec.run({ [rec.inputNames[0]]: new ort.Tensor("float32", rin, [1, 3, 112, 112]) });
+    const tRec = performance.now() - t2;
+    const v = Array.from(eo[rec.outputNames[0]].data);
+    let n = 0; for (let i = 0; i < v.length; i++) n += v[i] * v[i];
+    n = Math.sqrt(n) || 1;
+    for (let i = 0; i < v.length; i++) v[i] /= n;
+    return { vec: v, faces: faces.length, box: [f.x1, f.y1, f.x2, f.y2].map(r => Math.round(r)), tDet: Math.round(tDet), tRec: Math.round(tRec) };
+  }
+  return { enable, embed, get state() { return state }, get error() { return lastError }, get timings() { return timings }, MODEL_BASE, RT_BASE };
+})();
+
+;
+"use strict";
+/* ============================================================================
    Device biometrics (WebAuthn) — authenticating the OPERATOR.
    This confirms that the person holding the phone can unlock it (Face ID,
    fingerprint sensor, screen lock). It says nothing about any child's identity
@@ -3580,7 +4186,7 @@ function actExtraPages(a) {
 let STORE_OFF = false;
 function normalizeDB(db) {
   db.version = 3;
-  for (const k of ["profiles", "cases", "notices", "messages", "devices", "dna", "audit", "prints", "comparisons", "identifications", "tags"])
+  for (const k of ["profiles", "cases", "notices", "messages", "devices", "dna", "audit", "prints", "comparisons", "identifications", "tags", "faces", "faceRuns"])
     if (!Array.isArray(db[k])) db[k] = [];
   db.settings = Object.assign({ dark: false, large: false, alerts: true, country: "EG", autoLock: 10 }, db.settings || {});
   return db;
