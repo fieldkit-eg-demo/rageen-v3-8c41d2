@@ -3885,9 +3885,23 @@ const FaceModel = (() => {
       const detHash = await sha256Hex(detBuf), recHash = await sha256Hex(recBuf);
       if (detHash && detHash !== ASSETS.det.sha256) throw new Error("detector checksum mismatch");
       if (recHash && recHash !== ASSETS.rec.sha256) throw new Error("recogniser checksum mismatch");
-      det = await ort.InferenceSession.create(detBuf, { executionProviders: ["wasm"] });
-      rec = await ort.InferenceSession.create(recBuf, { executionProviders: ["wasm"] });
-      timings = { download: Math.round(tDl), init: Math.round(performance.now() - t0 - tDl), verified: !!recHash };
+      // WebGL first when the device offers it (usually several times faster than
+      // wasm on phones), with wasm as the fallback everywhere else.
+      let eps = ["wasm"];
+      try {
+        const gl = document.createElement("canvas").getContext("webgl2") || document.createElement("canvas").getContext("webgl");
+        if (gl) eps = ["webgl", "wasm"];
+      } catch (e) {}
+      try {
+        det = await ort.InferenceSession.create(detBuf, { executionProviders: eps });
+        rec = await ort.InferenceSession.create(recBuf, { executionProviders: eps });
+      } catch (gpuErr) {
+        if (eps.length > 1) {   // a WebGL session that will not build falls back to wasm
+          det = await ort.InferenceSession.create(detBuf, { executionProviders: ["wasm"] });
+          rec = await ort.InferenceSession.create(recBuf, { executionProviders: ["wasm"] });
+        } else throw gpuErr;
+      }
+      timings = { download: Math.round(tDl), init: Math.round(performance.now() - t0 - tDl), verified: !!recHash, provider: (det && det.executionProvider) || "" };
       state = "ready";
       return true;
     } catch (e) {
