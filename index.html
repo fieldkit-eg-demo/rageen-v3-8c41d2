@@ -2930,7 +2930,7 @@ function identifyPage() {
   const res = Fp.identifyResult;
   const head = title("تعرّف على شخص", "Identify someone",
     "صوّر البصمة، يستخرج التطبيق نقاط الخطوط، ثم يقارنها بكل البصمات المحفوظة ويرتّب النتائج.",
-    "Photograph the print, the app extracts minutiae, compares it against every stored print and ranks the results.");
+    "Photograph the print; the app extracts minutiae, compares them against every stored print and ranks the results.");
   if (!prints.length) return head +
     '<div class="notice">' + I("alert") + '<div>' + T("التعرّف يحتاج بصمة محفوظة واحدة على الأقل. سجّل بصمة أولًا، ثم عُد إلى هنا.", "Identification needs at least one stored print. Register one first, then come back.") + '</div></div>' +
     '<div class="card"><div class="row">' + btn(T("تسجيل بصمة الآن", "Register a print now"), "fpnew", "primary", "plus") + btn(T("قراءة كود أو QR", "Read a code or QR"), "nfcscan", "secondary", "nfc") + '</div></div>';
@@ -3694,7 +3694,7 @@ function facesPage() {
     "A supporting path, weaker than the tag and the print. Several angles per person, and a match that needs the views to agree.") +
     ((typeof FaceModel !== "undefined" && FaceModel.state === "ready")
       ? '<div class="notice info">' + I("shield") + '<div>' + T("المحرك المدرّب محمّل: تعرّف أقوى بكثير من الوصف المحلي، ومقارنة عبر الزوايا. القياس على LFW: دقة 99.70% ومعدل خطأ متساوٍ 0.30%. يبقى اختبارًا مساعدًا وليس تحقق هوية.", "The trained engine is loaded: far stronger recognition than the local descriptor, compared across views. Measured on LFW: 99.70% accuracy, 0.30% equal error rate. It remains a test aid, not identity verification.") + '</div></div>'
-      : '<div class="notice">' + I("alert") + '<div>' + T("هذا المسار لا يستخدم نموذجًا مدرّبًا بعد: التوقيع الحالي محلي وضعيف، ولن يُعرض كتعرّف موثوق. النموذج المدرّب يُحمّل من ملف منفصل ويُخزّن على الجهاز.", "This path does not use a trained model yet: the current signature is local and weak, and will not be presented as reliable identification. The trained model is downloaded from a separate file and cached on the device.") + '</div></div>') +
+      : '<div class="notice">' + I("alert") + '<div>' + T("المحرك المدرّب غير محمّل بعد: إلى أن تحمّله، تعتمد المقارنة على توقيع محلي ضعيف ولن تُعرض كتعرّف موثوق. التحميل مرة واحدة ثم يُخزّن على الجهاز.", "The trained engine is not loaded yet: until you load it, matching uses a local signature that is weak and will not be presented as reliable identification. Loading the engine is one download, then it is cached on the device.") + '</div></div>') +
     faceEngineCard() +
     '<div class="card"><div class="row space"><div><h2>' + T("القوالب", "Templates") + '</h2><p class="small muted">' + T("العدد: ", "Count: ") + faces.length + '</p></div>' +
     btn(T("تسجيل وجه", "Register a face"), "facenew", "primary", "plus") + btn(T("تعرّف بوجه", "Identify a face"), "faceidentify", "secondary", "search") + '</div>' +
@@ -4103,10 +4103,10 @@ function privacy() {
     "Where the data lives, who can read it, and what the app does not do.") +
     '<div class="card"><h2>' + T("ما يُحفظ، وأين", "What is stored, and where") + '</h2>' +
     '<ul class="limits">' +
-    ['<b>' + T("داخل هذا الجهاز فقط", "On this device only") + '</b> — ' + T("لا يوجد خادم، ولا طلب شبكة واحد. كل شيء في تخزين المتصفح المحلي.", "no server and not a single network request. Everything lives in the browser's local storage."),
+    ['<b>' + T("داخل هذا الجهاز فقط", "On this device only") + '</b> — ' + T("لا يوجد خادم، ولا يخرج أي طلب من الجهاز إلا إذا بدأت تنزيل محرك الوجه بنفسك. كل ما عدا ذلك في تخزين المتصفح المحلي.", "no server, and no request leaves the device unless you start the face-engine download yourself. Everything else lives in the browser's local storage."),
     '<b>' + T("مشفّر بمفتاح من كلمتك", "Encrypted with a key from your passphrase") + '</b> — ' + T("AES-GCM-256، مفتاح مشتق بـ PBKDF2-SHA-256 و310,000 تكرار. الملح وIV محفوظان مع كل سجل، وكلمة السر نفسها لا تُحفظ أبدًا.", "AES-GCM-256 with a key derived by PBKDF2-SHA-256, 310,000 iterations. The salt and IV are stored with each record; the passphrase itself is never stored."),
     '<b>' + T("قوالب البصمات منفصلة", "Fingerprint templates are separate") + '</b> — ' + T("كل قالب مشفّر وحده، ويُفكّ في الذاكرة أثناء المقارنة فقط ثم يُمحى. الصور لا تُحفظ إطلاقًا.", "each template is encrypted on its own, decrypted in memory only for the comparison and then wiped. Photos are never stored."),
-    '<b>' + T("بلا تحليلات", "No analytics") + '</b> — ' + T("لا إعلانات، لا تتبع، لا مكتبات خارجية غير مضمّنة داخل الملف.", "no ads, no tracking, no external libraries beyond what is bundled inside this file.")
+    '<b>' + T("بلا تحليلات", "No analytics") + '</b> — ' + T("لا إعلانات ولا تتبع. الكود الخارجي الوحيد الذي يمكن تحميله هو محرك الوجه ونماذجه، وذلك فقط بعد طلبك.", "no ads, no tracking. The only third-party code the app can load is the face runtime and models, and only after you ask for them.")
     ].map(s => '<li>' + s + '</li>').join("") + '</ul>' +
     '<div class="row wrap" style="margin-top:14px">' + btn(T("قفل الآن", "Lock now"), "lockvault", "primary", "lock") + btn(T("حذف كل البيانات", "Wipe everything"), "wipeask", "danger", "trash") + '</div></div>' +
     bioPanel() +
